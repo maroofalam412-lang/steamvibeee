@@ -15,7 +15,6 @@ permissions:
   contents: write
 
 env:
-  # Agar aapka Streamoro naye Netlify URL par hai, toh neeche wala domain badal dein (bina https:// ke)
   DEFAULT_SITE_HOST: stremvibe-app.netlify.app
 
 jobs:
@@ -37,13 +36,32 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Start Local Icon Server (Bypass 401 Error)
+      - name: Start Local Icon Server (Auto-Find or Generate)
         run: |
-          if [ ! -f "public/icon-512.png" ]; then
-            echo "ERROR: public/icon-512.png nahi mila! Confirm karein ki public folder repo ke root mein hai."
-            exit 1
+          mkdir -p local_icons
+          ICON=$(find . -type f -name "icon-512.png" | head -n 1)
+          MASK=$(find . -type f -name "icon-maskable-512.png" | head -n 1)
+
+          if [ -n "$ICON" ]; then
+            cp "$ICON" local_icons/icon-512.png
+          else
+            python3 -c "
+          from PIL import Image, ImageDraw
+          img = Image.new('RGBA', (512, 512), (12, 18, 32, 255))
+          d = ImageDraw.Draw(img)
+          d.ellipse([60, 60, 452, 452], fill=(14, 165, 233, 255))
+          d.polygon([(195, 145), (195, 367), (370, 256)], fill=(255, 255, 255, 255))
+          img.save('local_icons/icon-512.png')
+          "
           fi
-          python3 -m http.server 8080 --directory public &
+
+          if [ -n "$MASK" ]; then
+            cp "$MASK" local_icons/icon-maskable-512.png
+          else
+            cp local_icons/icon-512.png local_icons/icon-maskable-512.png
+          fi
+
+          python3 -m http.server 8080 --directory local_icons &
           sleep 2
 
       - name: Generate Android Signing Keystore
