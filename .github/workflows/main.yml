@@ -1,0 +1,139 @@
+name: Build Streamoro Signed APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      site_host:
+        description: 'Apna Netlify Domain (bina https:// ke, e.g. streamoro.netlify.app)'
+        required: true
+        default: 'stremvibe-app.netlify.app'
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+env:
+  # Agar aapka Streamoro naye Netlify URL par hai, toh neeche wala domain badal dein (bina https:// ke)
+  DEFAULT_SITE_HOST: stremvibe-app.netlify.app
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Start Local Icon Server (Bypass 401 Error)
+        run: |
+          if [ ! -f "public/icon-512.png" ]; then
+            echo "ERROR: public/icon-512.png nahi mila! Confirm karein ki public folder repo ke root mein hai."
+            exit 1
+          fi
+          python3 -m http.server 8080 --directory public &
+          sleep 2
+
+      - name: Generate Android Signing Keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore streamoro-release.keystore \
+            -alias streamoro \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass streamoro123 -keypass streamoro123 \
+            -dname "CN=Streamoro, OU=App, O=Streamoro, L=Delhi, S=Delhi, C=IN"
+
+      - name: Install Bubblewrap CLI
+        run: npm install -g @bubblewrap/cli
+
+      - name: Create TWA Manifest for Streamoro
+        run: |
+          HOST="${{ github.event.inputs.site_host || env.DEFAULT_SITE_HOST }}"
+          HOST="${HOST#https://}"
+          HOST="${HOST#http://}"
+          HOST="${HOST%/}"
+          echo "Building APK for host: $HOST"
+
+          cat << EOF > twa-manifest.json
+          {
+            "packageId": "com.streamoro.app",
+            "host": "$HOST",
+            "name": "Streamoro",
+            "launcherName": "Streamoro",
+            "display": "standalone",
+            "themeColor": "#0C1220",
+            "themeColorDark": "#0C1220",
+            "navigationColor": "#0C1220",
+            "navigationColorDark": "#0C1220",
+            "navigationDividerColor": "#0C1220",
+            "navigationDividerColorDark": "#0C1220",
+            "backgroundColor": "#0C1220",
+            "enableNotifications": true,
+            "startUrl": "/",
+            "iconUrl": "http://127.0.0.1:8080/icon-512.png",
+            "maskableIconUrl": "http://127.0.0.1:8080/icon-maskable-512.png",
+            "splashScreenFadeOutDuration": 300,
+            "signingKey": {
+              "path": "./streamoro-release.keystore",
+              "alias": "streamoro"
+            },
+            "appVersionName": "1.0.0",
+            "appVersionCode": 1,
+            "shortcuts": [],
+            "generatorApp": "bubblewrap-cli",
+            "webManifestUrl": "https://$HOST/manifest.webmanifest",
+            "fallbackType": "customtabs",
+            "features": {
+              "playBilling": {
+                "enabled": true
+              }
+            },
+            "alphaDependencies": {
+              "enabled": false
+            },
+            "enableSiteSettingsShortcut": true,
+            "isChromeOSOnly": false,
+            "isMetaQuest": false,
+            "fullScopeUrl": "https://$HOST/",
+            "minSdkVersion": 24,
+            "orientation": "portrait"
+          }
+          EOF
+
+      - name: Configure Bubblewrap Paths
+        run: |
+          mkdir -p ~/.bubblewrap
+          cat << EOF > ~/.bubblewrap/config.json
+          {
+            "jdkPath": "$JAVA_HOME",
+            "androidSdkPath": "$ANDROID_HOME"
+          }
+          EOF
+
+      - name: Build Signed APK and Play Store AAB
+        env:
+          BUBBLEWRAP_KEYSTORE_PASSWORD: streamoro123
+          BUBBLEWRAP_KEY_PASSWORD: streamoro123
+        run: |
+          bubblewrap update --skipVersionUpgrade
+          bubblewrap build --skipPwaValidation
+
+      - name: Upload Signed APK & AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: Streamoro-Signed-APK
+          path: |
+            app-release-signed.apk
+            app-release-bundle.aab
