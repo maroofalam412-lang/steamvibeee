@@ -28,6 +28,24 @@ jobs:
         with:
           node-version: '20'
 
+      - name: Prepare Local Icon Server (Bypass 401 Error)
+        run: |
+          mkdir -p local_assets
+          if [ -f "public/icon-512.png" ]; then
+            cp public/icon-512.png local_assets/icon-512.png
+          else
+            python3 -c "
+          from PIL import Image, ImageDraw
+          img = Image.new('RGBA', (512, 512), (11, 18, 32, 255))
+          d = ImageDraw.Draw(img)
+          d.ellipse([60, 60, 452, 452], fill=(14, 165, 233, 255))
+          d.polygon([(195, 145), (195, 367), (370, 256)], fill=(255, 255, 255, 255))
+          img.save('local_assets/icon-512.png')
+          "
+          fi
+          python3 -m http.server 8080 --directory local_assets &
+          sleep 2
+
       - name: Generate Android Signing Keystore
         run: |
           keytool -genkeypair -v \
@@ -58,8 +76,8 @@ jobs:
             "backgroundColor": "#0B1220",
             "enableNotifications": true,
             "startUrl": "/",
-            "iconUrl": "https://stremvibe-app.netlify.app/icon-512.png",
-            "maskableIconUrl": "https://stremvibe-app.netlify.app/icon-512.png",
+            "iconUrl": "http://127.0.0.1:8080/icon-512.png",
+            "maskableIconUrl": "http://127.0.0.1:8080/icon-512.png",
             "splashScreenFadeOutDuration": 300,
             "signingKey": {
               "path": "./streamvibe-release.keystore",
@@ -83,7 +101,7 @@ jobs:
             "isChromeOSOnly": false,
             "isMetaQuest": false,
             "fullScopeUrl": "https://stremvibe-app.netlify.app/",
-            "minSdkVersion": 21,
+            "minSdkVersion": 24,
             "orientation": "portrait"
           }
           EOF
@@ -103,7 +121,7 @@ jobs:
           BUBBLEWRAP_KEYSTORE_PASSWORD: streamvibe123
           BUBBLEWRAP_KEY_PASSWORD: streamvibe123
         run: |
-          yes | bubblewrap update --skipVersionUpgrade
+          bubblewrap update --skipVersionUpgrade
           bubblewrap build --skipPwaValidation
 
       - name: Upload Signed APK & AAB
